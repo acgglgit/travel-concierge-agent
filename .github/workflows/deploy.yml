@@ -1,0 +1,77 @@
+name: CD — Provision IaC & Deploy ADK Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Deployment target (cloud_run or agent_engine)"
+        required: true
+        default: "cloud_run"
+        type: choice
+        options:
+          - cloud_run
+          - agent_engine
+      environment:
+        description: "Target environment"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy VoyageCraft (${{ inputs.target }} / ${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation (Keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies and verify Golden Eval Gate before deploy
+        run: |
+          pip install -e ".[dev]"
+          pytest -m "not live_eval" -v
+          python scripts/run_eval.py
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Provision GCP Infrastructure via Terraform
+        working-directory: infra/terraform
+        env:
+          TF_VAR_project_id: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          TF_VAR_region: ${{ vars.GOOGLE_CLOUD_LOCATION }}
+          TF_VAR_environment: ${{ inputs.environment }}
+        run: |
+          terraform init
+          terraform plan -out=tfplan
+          terraform apply -auto-approve tfplan
+
+      - name: Deploy Agent via ADK CLI
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION }}
+        run: bash scripts/deploy.sh "${{ inputs.target }}"

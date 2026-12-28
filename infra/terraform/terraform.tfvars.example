@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and replace with your sandbox GCP project ID.
+project_id              = "your-gcp-project-id"
+region                  = "us-central1"
+environment             = "dev"
+service_name            = "voyagecraft-travel-concierge"
+container_image         = "us-central1-docker.pkg.dev/your-gcp-project-id/voyagecraft/travel-concierge:latest"
+max_single_booking_usd  = 3500
+enable_model_armor      = true
+enable_cloud_dlp        = true
+model_armor_template_id = "voyagecraft-guardrails"
+vertex_agent_engine_id  = ""
